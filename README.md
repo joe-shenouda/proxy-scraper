@@ -1,35 +1,55 @@
 # Simple Proxy Scraper
 
-Created by Joe Shenouda (www.shenouda.nl)
+A small asynchronous Python script that collects public proxy lists from several sources and writes them to \`proxies.txt\`.
 
-This is a simple proxy scraper script that fetches proxies from various sources and saves them to a file named "proxies.txt". After the script finishes running, it displays a message to the user indicating that the file has been created.
+Created by Joe Shenouda ([www.shenouda.nl](https://www.shenouda.nl))
 
-## Features
+## How it works
 
-- Fetches proxies from multiple sources
-- Supports HTTP, SOCKS4, and SOCKS5 proxies
-- Saves the scraped proxies to a text file
+- Fetches these public sources concurrently with \`httpx\`:
+  - \`spys.me/proxy.txt\`
+  - \`api.proxyscrape.com\` (HTTP, SOCKS4 and SOCKS5 endpoints)
+- Extracts IP addresses (\`1.2.3.4\` and \`1.2.3.4:port\`) with a regular expression.
+- Saves every match, one per line, to \`proxies.txt\` in the working directory.
+
+## Requirements
+
+- Python 3.7 or newer
+- \`httpx\` (\`pip install -r requirements.txt\`)
 
 ## Usage
 
-1. Ensure you have Python 3.7 or higher installed on your system. You can check the installed version by running `python --version` or `python3 --version` in your command line or terminal.
-2. Install the `httpx` library, which is required to make HTTP requests, by running the following command: `pip install httpx` or `pip3 install httpx`.
-3. Save the provided script to a file named `proxy_scraper.py`.
-4. Run the script using the command `python proxy_scraper.py` or `python3 proxy_scraper.py`.
-5. Upon completion, the script will display a message "Proxies have been saved to proxies.txt", and the proxies will be saved in the "proxies.txt" file in the same directory as the script.
+1. Install the dependency:
 
-# License
+   \`\`\`bash
+   pip install httpx
+   \`\`\`
 
-This project is released under the MIT License. See the `LICENSE` file for more information.
+2. Run the script:
+
+   \`\`\`bash
+   python proxy_scraper.py
+   \`\`\`
+
+3. When it finishes it prints \`Proxies have been saved to proxies.txt\`. The file contains one address per line, for example:
+
+   \`\`\`text
+   203.0.113.10:8080
+   198.51.100.23
+   \`\`\`
+
+## Notes and limitations
+
+- The script only collects lists. It does not check whether a proxy is alive, fast or safe to use, so verify proxies before relying on them.
+- Public proxy lists change constantly and some sources may rate-limit or move; edit \`proxy_sources\` in the script if a source changes.
+- Only use proxies in ways that are legal where you are and that respect the services you access.
+
+## License
+
+MIT. See the [LICENSE](LICENSE) file.
 
 ## Support
 
 If you would like to support this project, you can make a donation through PayPal:
 
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-blue)](https://www.paypal.com/donate/?business=P9L4Y9YQYEW3Y&no_recurring=0&currency_code=EUR)
-
-Don't forget to give this repo a ✨ STAR!
-
-
-
-
