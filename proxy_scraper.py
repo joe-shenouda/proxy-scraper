@@ -15,8 +15,12 @@ import io
 import ipaddress
 import json
 import re
+import socket
+import ssl as ssl_module
+import struct
 import sys
 import time
+from urllib.parse import urlsplit
 from dataclasses import dataclass, asdict, field
 from datetime import datetime, timezone
 
@@ -56,6 +60,9 @@ class Proxy:
     latency_ms: float | None = None
     exit_ip: str | None = None
     alive: bool | None = None
+    country: str | None = None
+    asn: str | None = None
+    anonymity: str | None = None
 
 
 def valid_address(ip: str, port: str) -> bool:
@@ -111,15 +118,240 @@ def dedupe(proxies):
     return list(seen.values())
 
 
+def _dechunk(data: bytes) -> bytes:
+    out = b""
+    i = 0
+    while i < len(data):
+        j = data.find(b"\r\n", i)
+        if j == -1:
+            break
+        try:
+            size = int(data[i:j].split(b";")[0].strip() or b"0", 16)
+        except ValueError:
+            break
+        if size == 0:
+            break
+        out += data[j + 2:j + 2 + size]
+        i = j + 2 + size + 2
+    return out
+
+
+def _socks4_http_get(proxy_address: str, url: str, timeout: float, user_agent: str = USER_AGENT) -> tuple[int, bytes]:
+    """GET a URL through a SOCKS4/4a proxy using a raw socket handshake.
+
+    httpx/socksio only speaks SOCKS5, so SOCKS4 proxies are validated here.
+    Returns (http_status, body_bytes); raises on connection or protocol errors.
+    """
+    host, port_text = proxy_address.rsplit(":", 1)
+    parts = urlsplit(url)
+    target_host = parts.hostname
+    target_port = parts.port or (443 if parts.scheme == "https" else 80)
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    sock = socket.create_connection((host, int(port_text)), timeout=timeout)
+    try:
+        sock.settimeout(timeout)
+        try:
+            ip_bytes = socket.inet_aton(socket.gethostbyname(target_host))
+            handshake = struct.pack("!BBH", 4, 1, target_port) + ip_bytes + b"\x00"
+        except OSError:
+            handshake = (struct.pack("!BBH", 4, 1, target_port) + b"\x00\x00\x00\x01" + b"\x00"
+                         + target_host.encode("idna") + b"\x00")
+        sock.sendall(handshake)
+        reply = b""
+        while len(reply) < 8:
+            chunk = sock.recv(8 - len(reply))
+            if not chunk:
+                raise ConnectionError("SOCKS4 proxy closed during handshake")
+            reply += chunk
+        if len(reply) < 8 or reply[1] != 0x5A:
+            raise ConnectionError("SOCKS4 request rejected")
+        if parts.scheme == "https":
+            ctx = ssl_module.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl_module.CERT_NONE
+            sock = ctx.wrap_socket(sock, server_hostname=target_host)
+        request = (f"GET {path} HTTP/1.1\r\nHost: {target_host}\r\nUser-Agent: {user_agent}\r\n"
+                   f"Accept: */*\r\nConnection: close\r\n\r\n").encode("ascii", "ignore")
+        sock.sendall(request)
+        raw = b""
+        while len(raw) < 262144:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            raw += chunk
+    finally:
+        try:
+            sock.close()
+        except Exception:
+            pass
+    head, _, body = raw.partition(b"\r\n\r\n")
+    status_line = head.split(b"\r\n", 1)[0].decode("latin-1", "replace")
+    bits = status_line.split()
+    status = int(bits[1]) if len(bits) > 1 and bits[1].isdigit() else 0
+    if b"transfer-encoding: chunked" in head.lower():
+        body = _dechunk(body)
+    return status, body
+
+
+def _extract_exit_ip(data) -> str | None:
+    if not isinstance(data, dict):
+        return None
+    origin = data.get("origin") or data.get("ip") or data.get("query") or ""
+    value = str(origin).split(",")[0].strip()
+    return value or None
+
+
+def classify_anonymity(headers: dict) -> str:
+    """Classify proxy anonymity from echoed request headers."""
+    keys = {str(k).lower() for k in headers}
+    if keys & {"x-forwarded-for", "x-real-ip", "forwarded", "true-client-ip", "cf-connecting-ip"}:
+        return "transparent"
+    if keys & {"via", "x-proxy-id", "proxy-connection", "x-cache", "x-cache-lookup", "proxy-agent"}:
+        return "anonymous"
+    return "elite"
+
+
+async def check_anonymity(proxy: Proxy, echo_url: str, timeout: float) -> str:
+    try:
+        if proxy.protocol == "socks4":
+            status, body = await asyncio.to_thread(_socks4_http_get, proxy.address, echo_url, timeout)
+            if status != 200:
+                return "unknown"
+            data = json.loads(body.decode("utf-8", "replace"))
+        else:
+            scheme = "http" if proxy.protocol == "http" else "socks5"
+            async with httpx.AsyncClient(proxy=f"{scheme}://{proxy.address}", timeout=timeout, verify=False,
+                                         headers={"User-Agent": USER_AGENT}) as client:
+                r = await client.get(echo_url)
+            if r.status_code != 200:
+                return "unknown"
+            data = r.json()
+        headers = data.get("headers") if isinstance(data, dict) else None
+        if not isinstance(headers, dict):
+            return "unknown"
+        return classify_anonymity(headers)
+    except Exception:
+        return "unknown"
+
+
+async def run_anonymity_checks(proxies, echo_url, timeout, workers, quiet=False, color=False):
+    sem = asyncio.Semaphore(max(1, workers))
+
+    async def one(p: Proxy):
+        async with sem:
+            p.anonymity = await check_anonymity(p, echo_url, timeout)
+
+    tasks = [asyncio.create_task(one(p)) for p in proxies]
+    done = 0
+    total = len(tasks)
+    step = max(1, total // 10)
+    for fut in asyncio.as_completed(tasks):
+        await fut
+        done += 1
+        if not quiet and total and (done % step == 0 or done == total):
+            print("\r" + f"  checking anonymity {done}/{total}" + " " * 12, end="", flush=True)
+    if not quiet and total:
+        print()
+
+
+def parse_geo_rows(rows) -> dict:
+    """Turn an ip-api.com /batch response into {ip: {country, asn, status}}."""
+    out = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        ip = row.get("query")
+        if not ip:
+            continue
+        out[str(ip)] = {
+            "country": row.get("country"),
+            "asn": (row.get("as") or "").strip() or None,
+            "status": row.get("status", "success"),
+        }
+    return out
+
+
+async def apply_geo(proxies, quiet=False, color=False) -> int:
+    """Fill country and ASN for the given proxies via the free ip-api.com batch endpoint."""
+    ips = sorted({p.address.rsplit(":", 1)[0] for p in proxies})
+    if not ips:
+        return 0
+    mapping = {}
+    try:
+        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
+            for i in range(0, len(ips), 100):
+                chunk = ips[i:i + 100]
+                r = await client.post("http://ip-api.com/batch?fields=status,message,country,query,as", json=chunk)
+                if r.status_code == 200:
+                    mapping.update(parse_geo_rows(r.json()))
+    except Exception as exc:
+        if not quiet:
+            print(c(f"  Geo lookup failed: {type(exc).__name__}", "33", color))
+        return 0
+    matched = 0
+    for p in proxies:
+        row = mapping.get(p.address.rsplit(":", 1)[0])
+        if row and row.get("status", "success") == "success":
+            p.country = row.get("country")
+            p.asn = row.get("asn")
+            matched += 1
+    return matched
+
+
+CACHE_VERSION = 1
+
+
+def save_cache(path: str, proxies) -> bool:
+    payload = {"version": CACHE_VERSION, "saved_at": datetime.now(timezone.utc).isoformat(),
+               "proxies": [{"address": p.address, "protocol": p.protocol, "source": p.source} for p in proxies]}
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        return True
+    except OSError:
+        return False
+
+
+def load_cache(path: str, max_age_hours: float):
+    """Return (proxies, saved_at) when the cache exists and is younger than max_age_hours."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        if payload.get("version") != CACHE_VERSION:
+            return None, None
+        saved_at = datetime.fromisoformat(payload["saved_at"])
+        if saved_at.tzinfo is None:
+            saved_at = saved_at.replace(tzinfo=timezone.utc)
+        age_hours = (datetime.now(timezone.utc) - saved_at).total_seconds() / 3600
+        if age_hours > max_age_hours:
+            return None, None
+        items = [Proxy(address=r["address"], protocol=r["protocol"], source=r.get("source", ""))
+                 for r in payload.get("proxies", []) if r.get("address") and r.get("protocol")]
+        return (items, saved_at) if items else (None, None)
+    except Exception:
+        return None, None
+
+
 async def validate_one(proxy: Proxy, test_url: str, timeout: float, sem: asyncio.Semaphore) -> None:
-    if proxy.protocol == "socks4":
-        proxy.alive = None  # socks4 is collected but not validated (httpcore speaks SOCKS5 only)
-        return
-    scheme = "http" if proxy.protocol == "http" else "socks5"
-    url = f"{scheme}://{proxy.address}"
     async with sem:
         started = time.perf_counter()
         try:
+            if proxy.protocol == "socks4":
+                status, body = await asyncio.to_thread(_socks4_http_get, proxy.address, test_url, timeout)
+                if status == 200:
+                    proxy.latency_ms = round((time.perf_counter() - started) * 1000, 1)
+                    proxy.alive = True
+                    try:
+                        proxy.exit_ip = _extract_exit_ip(json.loads(body.decode("utf-8", "replace")))
+                    except Exception:
+                        proxy.exit_ip = None
+                else:
+                    proxy.alive = False
+                return
+            scheme = "http" if proxy.protocol == "http" else "socks5"
+            url = f"{scheme}://{proxy.address}"
             async with httpx.AsyncClient(proxy=url, timeout=timeout, follow_redirects=False, verify=False,
                                          headers={"User-Agent": USER_AGENT}) as client:
                 r = await client.get(test_url)
@@ -127,9 +359,7 @@ async def validate_one(proxy: Proxy, test_url: str, timeout: float, sem: asyncio
                 proxy.latency_ms = round((time.perf_counter() - started) * 1000, 1)
                 proxy.alive = True
                 try:
-                    data = r.json()
-                    origin = data.get("origin") or data.get("ip") or data.get("query") or ""
-                    proxy.exit_ip = str(origin).split(",")[0].strip() or None
+                    proxy.exit_ip = _extract_exit_ip(r.json())
                 except Exception:
                     proxy.exit_ip = None
             else:
@@ -141,7 +371,7 @@ async def validate_one(proxy: Proxy, test_url: str, timeout: float, sem: asyncio
 async def validate_all(proxies, test_url, timeout, workers, quiet=False, color=False):
     sem = asyncio.Semaphore(max(1, workers))
     done = 0
-    total = sum(1 for p in proxies if p.protocol != "socks4")
+    total = len(proxies)
     tasks = [asyncio.create_task(validate_one(p, test_url, timeout, sem)) for p in proxies]
     step = max(1, total // 20)
     for fut in asyncio.as_completed(tasks):
@@ -166,10 +396,11 @@ def write_output(proxies, path, fmt, meta):
     elif fmt == "csv":
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["protocol", "address", "alive", "latency_ms", "exit_ip", "source"])
+        w.writerow(["protocol", "address", "alive", "latency_ms", "exit_ip", "country", "asn", "anonymity", "source"])
         for p in proxies:
             w.writerow([p.protocol, p.address, "" if p.alive is None else str(p.alive).lower(),
-                        "" if p.latency_ms is None else p.latency_ms, p.exit_ip or "", p.source])
+                        "" if p.latency_ms is None else p.latency_ms, p.exit_ip or "", p.country or "",
+                        p.asn or "", p.anonymity or "", p.source])
         open(path, "w", encoding="utf-8", newline="").write(buf.getvalue())
     else:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -191,6 +422,11 @@ def build_parser():
     ap.add_argument("--top", type=int, default=15, help="how many fastest proxies to show in the summary (default 15)")
     ap.add_argument("-o", "--output", default="proxies.txt", help="output file (default proxies.txt)")
     ap.add_argument("--format", choices=["text", "json", "csv"], default="text", help="output file format (default text)")
+    ap.add_argument("--anonymity", action="store_true", help="check whether each live proxy leaks forwarding headers (elite / anonymous / transparent)")
+    ap.add_argument("--headers-url", default="http://httpbin.org/headers", help="header-echo URL used by --anonymity")
+    ap.add_argument("--geo", action="store_true", help="add country and ASN columns using the free ip-api.com batch endpoint")
+    ap.add_argument("--cache-hours", type=float, default=0, help="reuse a previous scrape from --cache-file when younger than N hours (0 = off)")
+    ap.add_argument("--cache-file", default=".proxyscraper_cache.json", help="cache file for --cache-hours (default .proxyscraper_cache.json)")
     ap.add_argument("-q", "--quiet", action="store_true", help="only print errors")
     ap.add_argument("--no-color", action="store_true", help="disable ANSI colours")
     return ap
@@ -205,23 +441,37 @@ async def run(args):
         print(c("  ProxyScraper", "1;36", color) + "  -  collect, validate and rank public proxies")
         print(c("  " + "-" * 54, "2", color))
         print(f"  Scraping {sum(len(SOURCES[p]) for p in protocols)} sources ({', '.join(protocols)}) ...", flush=True)
-    proxies, stats = await scrape(protocols, args.quiet, color)
-    elapsed = time.perf_counter() - t0
-    unique = dedupe(proxies)
-    if args.limit and len(unique) > args.limit:
-        unique = unique[:args.limit]
-    if not args.quiet:
-        print(f"  Sources ok: {stats['sources_ok']}  failed: {stats['sources_failed']}  in {elapsed:.1f}s")
-        for proto, n in stats["per_protocol"].items():
-            print(f"    {proto:7}: {n:,} addresses")
-            for e in [x for x in stats["errors"] if x.startswith(proto)]:
-                print(c("      ! " + e, "33", color))
-        print(f"  Unique proxies: {len(unique):,}")
+    cached = None
+    cached_at = None
+    if args.cache_hours and args.cache_hours > 0:
+        cached, cached_at = load_cache(args.cache_file, args.cache_hours)
+    if cached:
+        unique = dedupe(cached)
+        if args.limit and len(unique) > args.limit:
+            unique = unique[:args.limit]
+        if not args.quiet:
+            print(c(f"  Using cached scrape from {cached_at.isoformat()} ({args.cache_file})", "33", color))
+            print(f"  Unique proxies: {len(unique):,}")
+    else:
+        proxies, stats = await scrape(protocols, args.quiet, color)
+        elapsed = time.perf_counter() - t0
+        unique = dedupe(proxies)
+        if args.cache_hours and args.cache_hours > 0:
+            save_cache(args.cache_file, unique)
+        if args.limit and len(unique) > args.limit:
+            unique = unique[:args.limit]
+        if not args.quiet:
+            print(f"  Sources ok: {stats['sources_ok']}  failed: {stats['sources_failed']}  in {elapsed:.1f}s")
+            for proto, n in stats["per_protocol"].items():
+                print(f"    {proto:7}: {n:,} addresses")
+                for e in [x for x in stats["errors"] if x.startswith(proto)]:
+                    print(c("      ! " + e, "33", color))
+            print(f"  Unique proxies: {len(unique):,}")
     if not unique:
         sys.exit("No proxies found - every source failed or returned nothing.")
 
     if args.check:
-        candidates = [p for p in unique if p.protocol != "socks4"]
+        candidates = unique
         if not args.quiet:
             print(f"  Validating {len(candidates):,} proxies (workers {args.workers}, timeout {args.timeout:g}s) ...")
         t1 = time.perf_counter()
@@ -231,7 +481,7 @@ async def run(args):
         lat = sorted(p.latency_ms for p in alive if p.latency_ms is not None)
         median = lat[len(lat) // 2] if lat else None
         if not args.quiet:
-            print(f"  Validated in {time.perf_counter() - t1:.1f}s - alive: {c(str(len(alive)), '1;32', color)}, dead: {dead:,}, unchecked socks4: {len(unique) - len(candidates)}" + (f", median latency: {median:.0f} ms" if median else ""))
+            print(f"  Validated in {time.perf_counter() - t1:.1f}s - alive: {c(str(len(alive)), '1;32', color)}, dead: {dead:,}" + (f", median latency: {median:.0f} ms" if median else ""))
         result = sorted(alive, key=lambda p: (p.latency_ms if p.latency_ms is not None else 9e9, p.address))
     else:
         result = sorted(unique, key=lambda p: (p.protocol, p.address))
@@ -242,17 +492,37 @@ async def run(args):
         write_output([], args.output, args.format, {"checked": args.check, "alive": 0})
         return 2
 
-    write_output(result, args.output, args.format, {"checked": args.check, "total_unique": len(unique), "kept": len(result)})
+    if args.anonymity and result:
+        if not args.quiet:
+            print(f"  Checking anonymity for {len(result):,} alive proxies via {args.headers_url} ...")
+        await run_anonymity_checks(result, args.headers_url, args.timeout, args.workers, args.quiet, color)
+    if args.geo and result:
+        matched = await apply_geo(result, args.quiet, color)
+        if not args.quiet:
+            print(f"  Geo lookup: country/ASN found for {matched:,} of {len(result):,} proxies")
+
+    write_output(result, args.output, args.format, {"checked": args.check, "total_unique": len(unique), "kept": len(result),
+                                                    "anonymity": bool(args.anonymity), "geo": bool(args.geo)})
     if not args.quiet:
         show = result[: args.top]
         print()
         print(c("  " + ("TOP " + str(len(show)) + " FASTEST PROXIES" if args.check else "PROXIES (first " + str(len(show)) + ")"), "1;36", color))
         print(c("  " + "-" * 54, "2", color))
         if args.check:
-            print("  #   PROTOCOL  ADDRESS                    LATENCY    EXIT IP")
+            header = "  #   PROTOCOL  ADDRESS                    LATENCY    EXIT IP"
+            if args.anonymity:
+                header += "       ANONYMITY"
+            if args.geo:
+                header += "    COUNTRY        ASN"
+            print(header)
             for i, p in enumerate(show, 1):
                 lat_s = f"{p.latency_ms:.0f} ms" if p.latency_ms is not None else "-"
-                print(f"  {i:<3} {p.protocol:8}  {p.address:25}  {lat_s:10} {p.exit_ip or '-'}")
+                row = f"  {i:<3} {p.protocol:8}  {p.address:25}  {lat_s:10} {(p.exit_ip or '-'):16}"
+                if args.anonymity:
+                    row += f" {(p.anonymity or '-'):11}"
+                if args.geo:
+                    row += f"  {(p.country or '-')[:13]:13}  {p.asn or '-'}"
+                print(row)
         else:
             print("  #   PROTOCOL  ADDRESS                    SOURCE")
             for i, p in enumerate(show, 1):
