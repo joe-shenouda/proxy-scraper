@@ -10,7 +10,12 @@ Created by Joe Shenouda ([www.shenouda.nl](https://www.shenouda.nl))
 
 - **Multi-source scraping:** 11 public lists across TheSpeedX/PROXY-List, monosans/proxy-list, proxifly/free-proxy-list, hookzof/socks5_list and spys.me.
 - **Protocol aware:** HTTP, SOCKS4 and SOCKS5 proxies are collected separately and labelled.
-- **Live validation (`--check`):** every HTTP and SOCKS5 proxy is tested through `--test-url`, recording latency (ms) and the exit IP the target sees. Dead proxies are dropped.
+- **Live validation (`--check`):** every HTTP, SOCKS4/4a and SOCKS5 proxy is tested through `--test-url`, recording latency (ms) and the exit IP the target sees. Dead proxies are dropped. SOCKS4 proxies are checked with a built-in raw-socket handshake.
+- **Anonymity check (`--anonymity`):** asks a header-echo URL what request headers arrive and labels each proxy `elite`, `anonymous` or `transparent`.
+- **Geo enrichment (`--geo`):** adds country and ASN columns through the free ip-api.com batch endpoint.
+- **Scrape cache (`--cache-hours N`):** reuse the last scrape for N hours instead of hitting every source again.
+- **Scheduled refresh:** a GitHub Actions workflow validates a fresh list every Monday and uploads it as a build artifact.
+- **Tested:** unit tests run with pytest (no network needed).
 - **Ranking:** validated proxies are sorted fastest-first, with the top N printed as a table.
 - **Export:** plain text (`protocol://host:port`), JSON (with metadata) or CSV.
 - **Concurrency:** async scraping and validation (default 100 workers) with a live progress line.
@@ -57,7 +62,7 @@ Example output (validated run):
 | Option | What it does |
 |---|---|
 | `-p, --protocol {all,http,socks4,socks5}` | Which protocols to collect (default `all`) |
-| `--check` | Test each proxy through `--test-url`; keep only live ones |
+| `--check` | Test each proxy (HTTP, SOCKS4, SOCKS5) through `--test-url`; keep only live ones |
 | `--test-url URL` | URL fetched through each proxy (default `http://httpbin.org/ip`) |
 | `--timeout SECONDS` | Timeout per validation request (default `8`) |
 | `-w, --workers N` | Maximum concurrent validations (default `100`) |
@@ -65,18 +70,50 @@ Example output (validated run):
 | `--top N` | How many proxies the summary table shows (default `15`) |
 | `-o, --output FILE` | Output file (default `proxies.txt`) |
 | `--format {text,json,csv}` | Output format (default `text`) |
+| `--anonymity` | Check each live proxy for forwarding headers (elite / anonymous / transparent) |
+| `--headers-url URL` | Header-echo endpoint used by `--anonymity` (default `http://httpbin.org/headers`) |
+| `--geo` | Add country and ASN columns via ip-api.com |
+| `--cache-hours N` | Reuse the last scrape when younger than N hours (default `0` = off) |
+| `--cache-file FILE` | Cache file for `--cache-hours` (default `.proxyscraper_cache.json`) |
 | `-q, --quiet` | Only print errors |
 | `--no-color` | Disable ANSI colours |
 
 ## Output formats
 
 - **text** — one proxy per line: `protocol://host:port` (validated and sorted by latency when `--check` is used).
-- **json** — `{ "generated_at", "meta": {...}, "proxies": [{ protocol, address, source, latency_ms, exit_ip, alive }] }`.
-- **csv** — columns: `protocol, address, alive, latency_ms, exit_ip, source`.
+- **json** — `{ "generated_at", "meta": {...}, "proxies": [{ protocol, address, source, latency_ms, exit_ip, alive, country, asn, anonymity }] }`.
+- **csv** — columns: `protocol, address, alive, latency_ms, exit_ip, country, asn, anonymity, source`.
 
 ## How validation works
 
-With `--check`, each HTTP/SOCKS5 proxy is used as a real proxy for one request to `--test-url` (default `http://httpbin.org/ip`). A `200` response marks the proxy alive; the round-trip time becomes `latency_ms` and the `origin` the service reports becomes `exit_ip`. SOCKS4 proxies are collected but not validated (the underlying HTTP client only supports SOCKS5).
+With `--check`, each HTTP and SOCKS5 proxy is used as a real proxy for one request to `--test-url` (default `http://httpbin.org/ip`). SOCKS4/4a proxies go through a small raw-socket SOCKS4 handshake in the script (the HTTP client library only speaks SOCKS5). A `200` response marks the proxy alive; the round-trip time becomes `latency_ms` and the `origin` the service reports becomes `exit_ip`.
+
+## Anonymity, geography and cache
+
+```bash
+# Classify alive proxies as elite / anonymous / transparent and add country + ASN
+python proxy_scraper.py --check --top 20 --anonymity --geo --format csv -o live.csv
+
+# Reuse a scrape from the last 6 hours (saved in .proxyscraper_cache.json)
+python proxy_scraper.py --check --cache-hours 6
+```
+
+- **Anonymity** sends one request through the proxy to `--headers-url` (default `http://httpbin.org/headers`). If `X-Forwarded-For`, `X-Real-IP` or `Forwarded` arrives, the proxy is `transparent`; if only `Via` or proxy headers appear it is `anonymous`; with no extra headers it is `elite`. Proxies whose echo request fails are marked `unknown`.
+- **Geo** sends the alive proxy IPs to `ip-api.com/batch` (100 per request, no key) and fills `country` and `asn`; if the lookup fails the run still completes and the columns stay empty.
+- **Cache** stores the raw deduplicated scrape (address, protocol, source) with a UTC timestamp; `--cache-hours 0` (the default) disables it.
+
+## Automated refresh
+
+The `Refresh proxies` workflow (`.github/workflows/refresh-proxies.yml`) runs every Monday at 05:23 UTC and on demand. It installs the requirements, runs a validated scrape limited to 400 proxies, and uploads the resulting `live_proxies.json` as the `live-proxies` artifact. It does not need write access to the repository.
+
+## Tests
+
+```bash
+python -m pip install pytest
+python -m pytest -q      # or: python -m unittest discover -s tests
+```
+
+The tests cover parsing, de-duplication, anonymity classification, the raw SOCKS4 handshake against a local mock server, geo row parsing, cache expiry and all three output formats.
 
 ## Notes and limitations
 
