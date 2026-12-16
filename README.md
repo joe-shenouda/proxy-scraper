@@ -1,5 +1,7 @@
 # ProxyScraper
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 [![Live demo](https://img.shields.io/badge/Live%20demo-online-2ea44f?style=flat-square)](https://joe-shenouda.github.io/proxy-scraper/)
 
 Collect, validate and rank public proxies from several sources. A single Python script that scrapes HTTP, SOCKS4 and SOCKS5 proxy lists concurrently, tests each proxy by actually routing a request through it, measures the response time and exit IP, and writes a ranked list you can drop into your tooling.
