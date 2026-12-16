@@ -1,4 +1,4 @@
-name: Refresh proxies
+name: Refresh proxies and dashboard
 
 on:
   schedule:
@@ -7,6 +7,12 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 jobs:
   refresh:
@@ -19,7 +25,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Scrape and validate proxies
-        run: python proxy_scraper.py --check --top 20 --timeout 5 --limit 400 --format json -o live_proxies.json
+        run: python proxy_scraper.py --check --geo --anonymity --top 20 --timeout 5 --limit 400 --format json -o live_proxies.json
       - name: Summary
         if: always()
         run: python -c "import json,os; print('kept:', len(json.load(open('live_proxies.json'))['proxies']) if os.path.exists('live_proxies.json') else 'no output')"
@@ -30,3 +36,23 @@ jobs:
           name: live-proxies
           path: live_proxies.json
           if-no-files-found: warn
+      - name: Copy data into dashboard
+        if: hashFiles('live_proxies.json') != ''
+        run: cp live_proxies.json site/proxies.json
+      - name: Setup Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - name: Upload dashboard artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: './site'
+
+  deploy:
+    needs: refresh
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
