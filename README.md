@@ -14,6 +14,8 @@ Created by Joe Shenouda ([www.shenouda.nl](https://www.shenouda.nl))
 
 ![ProxyScraper validating public proxies in a terminal](screenshot.png)
 
+![Terminal demo: python proxy_scraper.py --check --top 5](terminal-demo.gif)
+
 ## Features
 
 - **Multi-source scraping:** 11 public lists across TheSpeedX/PROXY-List, monosans/proxy-list, proxifly/free-proxy-list, hookzof/socks5_list and spys.me.
