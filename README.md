@@ -1,5 +1,7 @@
 # ProxyScraper
 
+**Live Dashboard:** https://joe-shenouda.github.io/proxy-scraper/ - validated proxies by protocol, country and anonymity, refreshed weekly by GitHub Actions with search and JSON/CSV downloads.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [![Live demo](https://img.shields.io/badge/Live%20demo-online-2ea44f?style=flat-square)](https://joe-shenouda.github.io/proxy-scraper/)

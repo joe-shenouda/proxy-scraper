@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProxyScraper Live Dashboard</title>
+  <meta name="description" content="Live list of validated public HTTP, SOCKS4 and SOCKS5 proxies from ProxyScraper, refreshed by a weekly GitHub Actions workflow." />
+  <meta name="theme-color" content="#0b1220" />
+  <link rel="canonical" href="https://joe-shenouda.github.io/proxy-scraper/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="ProxyScraper Live Dashboard" />
+  <meta property="og:description" content="Validated public proxies by protocol, country and anonymity - refreshed weekly." />
+  <meta property="og:url" content="https://joe-shenouda.github.io/proxy-scraper/" />
+  <meta property="og:image" content="https://raw.githubusercontent.com/joe-shenouda/proxy-scraper/main/social-preview.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <p class="eyebrow">Validated public proxies &middot; refreshed weekly</p>
+      <h1>ProxyScraper Live Dashboard</h1>
+      <p class="lede">Proxies below were scraped and validated by the scheduled GitHub Actions workflow (<code>proxy_scraper.py --check --geo --anonymity</code>). Dead proxies are dropped; expect public proxies to die within hours.</p>
+      <p class="stats" id="stats">Loading proxies.json...</p>
+    </header>
+
+    <section class="panel" aria-label="Filters">
+      <input type="search" id="q" placeholder="Search IP, country, ASN..." aria-label="Search proxies" />
+      <select id="protocol" aria-label="Protocol"><option value="">All protocols</option></select>
+      <select id="anonymity" aria-label="Anonymity"><option value="">All anonymity</option></select>
+      <select id="country" aria-label="Country"><option value="">All countries</option></select>
+      <button type="button" id="clear" class="ghost">Clear</button>
+      <a class="btn" href="proxies.json" download="proxies.json">Download JSON</a>
+      <button type="button" id="csv" class="btn">Download CSV</button>
+    </section>
+
+    <p class="meta" id="meta" role="status" aria-live="polite"></p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Address</th><th>Protocol</th><th>Latency</th><th>Exit IP</th><th>Country</th><th>ASN</th><th>Anonymity</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="empty" id="empty" hidden></p>
+    <footer>
+      <a href="https://github.com/joe-shenouda/proxy-scraper">Source on GitHub</a> &middot;
+      <a href="https://joe-shenouda.github.io/">Portfolio</a> &middot; Created by <a href="https://www.shenouda.nl">Joe Shenouda</a>
+    </footer>
+  </main>
+  <script src="dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+{
+  "generated_at": "2026-12-16T10:02:23.260106+00:00",
+  "meta": {
+    "checked": true,
+    "total_unique": 25,
+    "kept": 5,
+    "anonymity": false,
+    "geo": false
+  },
+  "proxies": [
+    {
+      "address": "194.150.110.134:80",
+      "protocol": "http",
+      "source": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "latency_ms": 289.1,
+      "exit_ip": "194.150.110.70",
+      "alive": true,
+      "country": null,
+      "asn": null,
+      "anonymity": null
+    },
+    {
+      "address": "8.211.194.78:51",
+      "protocol": "http",
+      "source": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "latency_ms": 2076.7,
+      "exit_ip": "8.211.194.78",
+      "alive": true,
+      "country": null,
+      "asn": null,
+      "anonymity": null
+    },
+    {
+      "address": "47.90.167.27:8081",
+      "protocol": "http",
+      "source": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "latency_ms": 2229.3,
+      "exit_ip": "47.90.167.27",
+      "alive": true,
+      "country": null,
+      "asn": null,
+      "anonymity": null
+    },
+    {
+      "address": "8.221.141.88:3389",
+      "protocol": "http",
+      "source": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "latency_ms": 2545.4,
+      "exit_ip": "8.221.141.88",
+      "alive": true,
+      "country": null,
+      "asn": null,
+      "anonymity": null
+    },
+    {
+      "address": "8.221.138.111:5060",
+      "protocol": "http",
+      "source": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "latency_ms": 2563.6,
+      "exit_ip": "8.221.138.111",
+      "alive": true,
+      "country": null,
+      "asn": null,
+      "anonymity": null
+    }
+  ]
+}
