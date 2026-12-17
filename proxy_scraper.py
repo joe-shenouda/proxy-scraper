@@ -169,6 +169,7 @@ def _socks4_http_get(proxy_address: str, url: str, timeout: float, user_agent: s
             raise ConnectionError("SOCKS4 request rejected")
         if parts.scheme == "https":
             ctx = ssl_module.create_default_context()
+            ctx.minimum_version = ssl_module.TLSVersion.TLSv1_2
             ctx.check_hostname = False
             ctx.verify_mode = ssl_module.CERT_NONE
             sock = ctx.wrap_socket(sock, server_hostname=target_host)
