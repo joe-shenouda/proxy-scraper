@@ -132,6 +132,13 @@ The tests cover parsing, de-duplication, anonymity classification, the raw SOCKS
 - The script does not check whether a proxy is malicious; it only checks whether it answers.
 - If a source moves or rate-limits, edit the `SOURCES` dictionary at the top of the script.
 
+## Roadmap
+
+- **More sources and protocols:** add maintained public lists and widen validation coverage without slowing the default run.
+- **Dashboard history:** keep rolling weekly snapshots so uptime, latency and anonymity trends are visible on the live dashboard.
+- **Stronger anonymity checks:** combine header echoes with DNS and leak probes for more reliable elite/anonymous/transparent labels.
+- **Filter presets:** save reusable protocol/country/latency/anonymity presets for scripted consumers.
+
 ## License
 
 MIT. See the [LICENSE](LICENSE) file.
