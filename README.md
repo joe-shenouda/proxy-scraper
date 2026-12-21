@@ -1,5 +1,8 @@
 # ProxyScraper
 
+Project page: [www.shenouda.nl/proxy-scraper](https://www.shenouda.nl/proxy-scraper/).
+
+
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/joe-shenouda/proxy-scraper/badge)](https://securityscorecards.dev/viewer/?uri=github.com/joe-shenouda/proxy-scraper)
 
 **Live Dashboard:** https://joe-shenouda.github.io/proxy-scraper/ - validated proxies by protocol, country and anonymity, refreshed weekly by GitHub Actions with search and JSON/CSV downloads.
