@@ -50,6 +50,15 @@ SOURCES = {
 }
 PROXY_RE = re.compile(r"(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})")
 USER_AGENT = "Mozilla/5.0 (ProxyScraper)"
+DEFAULT_FALLBACK_TEST_URLS = (
+    "https://api.ipify.org?format=json",
+    "https://ifconfig.me/ip",
+)
+ANONYMITY_RANK = {
+    "transparent": 1,
+    "anonymous": 2,
+    "elite": 3,
+}
 
 
 @dataclass
@@ -63,6 +72,7 @@ class Proxy:
     country: str | None = None
     asn: str | None = None
     anonymity: str | None = None
+    country_code: str | None = None
 
 
 def valid_address(ip: str, port: str) -> bool:
@@ -204,6 +214,26 @@ def _extract_exit_ip(data) -> str | None:
     return value or None
 
 
+def _extract_exit_ip_from_body(body: bytes | str) -> str | None:
+    text = body.decode("utf-8", "replace") if isinstance(body, (bytes, bytearray)) else str(body)
+    text = text.strip()
+    if not text:
+        return None
+    try:
+        parsed = json.loads(text)
+        ip = _extract_exit_ip(parsed)
+        if ip:
+            return ip
+    except Exception:
+        pass
+    first_token = text.splitlines()[0].split(",")[0].strip()
+    try:
+        ipaddress.ip_address(first_token)
+        return first_token
+    except ValueError:
+        return None
+
+
 def classify_anonymity(headers: dict) -> str:
     """Classify proxy anonymity from echoed request headers."""
     keys = {str(k).lower() for k in headers}
@@ -258,7 +288,7 @@ async def run_anonymity_checks(proxies, echo_url, timeout, workers, quiet=False,
 
 
 def parse_geo_rows(rows) -> dict:
-    """Turn an ip-api.com /batch response into {ip: {country, asn, status}}."""
+    """Turn an ip-api.com /batch response into {ip: {country, country_code, asn, status}}."""
     out = {}
     for row in rows or []:
         if not isinstance(row, dict):
@@ -266,8 +296,10 @@ def parse_geo_rows(rows) -> dict:
         ip = row.get("query")
         if not ip:
             continue
+        code = (row.get("countryCode") or "").strip().upper() or None
         out[str(ip)] = {
             "country": row.get("country"),
+            "country_code": code,
             "asn": (row.get("as") or "").strip() or None,
             "status": row.get("status", "success"),
         }
@@ -275,7 +307,7 @@ def parse_geo_rows(rows) -> dict:
 
 
 async def apply_geo(proxies, quiet=False, color=False) -> int:
-    """Fill country and ASN for the given proxies via the free ip-api.com batch endpoint."""
+    """Fill country, ISO country code, and ASN for the given proxies via ip-api.com batch."""
     ips = sorted({p.address.rsplit(":", 1)[0] for p in proxies})
     if not ips:
         return 0
@@ -284,7 +316,10 @@ async def apply_geo(proxies, quiet=False, color=False) -> int:
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": USER_AGENT}) as client:
             for i in range(0, len(ips), 100):
                 chunk = ips[i:i + 100]
-                r = await client.post("http://ip-api.com/batch?fields=status,message,country,query,as", json=chunk)
+                r = await client.post(
+                    "http://ip-api.com/batch?fields=status,message,country,countryCode,query,as",
+                    json=chunk,
+                )
                 if r.status_code == 200:
                     mapping.update(parse_geo_rows(r.json()))
     except Exception as exc:
@@ -296,6 +331,7 @@ async def apply_geo(proxies, quiet=False, color=False) -> int:
         row = mapping.get(p.address.rsplit(":", 1)[0])
         if row and row.get("status", "success") == "success":
             p.country = row.get("country")
+            p.country_code = row.get("country_code")
             p.asn = row.get("asn")
             matched += 1
     return matched
@@ -335,45 +371,79 @@ def load_cache(path: str, max_age_hours: float):
         return None, None
 
 
-async def validate_one(proxy: Proxy, test_url: str, timeout: float, sem: asyncio.Semaphore) -> None:
+def parse_fallback_urls(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    return [u.strip() for u in str(raw).split(",") if u.strip()]
+
+
+def filter_proxies(
+    proxies: list[Proxy],
+    *,
+    min_anonymity: str | None = None,
+    countries: list[str] | None = None,
+    max_latency_ms: float | None = None,
+) -> list[Proxy]:
+    min_rank = ANONYMITY_RANK.get((min_anonymity or "").lower(), 0)
+    country_set = {c.strip().lower() for c in (countries or []) if c and c.strip()}
+    out: list[Proxy] = []
+    for p in proxies:
+        if min_rank:
+            rank = ANONYMITY_RANK.get((p.anonymity or "").lower(), 0)
+            if rank < min_rank:
+                continue
+        if country_set:
+            code = (p.country_code or "").strip().lower()
+            name = (p.country or "").strip().lower()
+            if code not in country_set and name not in country_set:
+                continue
+        if max_latency_ms is not None:
+            if p.latency_ms is None or p.latency_ms > max_latency_ms:
+                continue
+        out.append(p)
+    return out
+
+
+async def validate_one(
+    proxy: Proxy,
+    test_url: str,
+    timeout: float,
+    sem: asyncio.Semaphore,
+    fallback_urls: tuple[str, ...] | list[str] = (),
+) -> None:
+    urls = [u for u in (test_url, *fallback_urls) if u]
     async with sem:
-        started = time.perf_counter()
-        try:
-            if proxy.protocol == "socks4":
-                status, body = await asyncio.to_thread(_socks4_http_get, proxy.address, test_url, timeout)
-                if status == 200:
+        for candidate_url in urls:
+            started = time.perf_counter()
+            try:
+                if proxy.protocol == "socks4":
+                    status, body = await asyncio.to_thread(_socks4_http_get, proxy.address, candidate_url, timeout)
+                    if status == 200:
+                        proxy.latency_ms = round((time.perf_counter() - started) * 1000, 1)
+                        proxy.alive = True
+                        proxy.exit_ip = _extract_exit_ip_from_body(body)
+                        return
+                    continue
+                scheme = "http" if proxy.protocol == "http" else "socks5"
+                url = f"{scheme}://{proxy.address}"
+                async with httpx.AsyncClient(proxy=url, timeout=timeout, follow_redirects=False, verify=False,
+                                             headers={"User-Agent": USER_AGENT}) as client:
+                    r = await client.get(candidate_url)
+                if r.status_code == 200:
                     proxy.latency_ms = round((time.perf_counter() - started) * 1000, 1)
                     proxy.alive = True
-                    try:
-                        proxy.exit_ip = _extract_exit_ip(json.loads(body.decode("utf-8", "replace")))
-                    except Exception:
-                        proxy.exit_ip = None
-                else:
-                    proxy.alive = False
-                return
-            scheme = "http" if proxy.protocol == "http" else "socks5"
-            url = f"{scheme}://{proxy.address}"
-            async with httpx.AsyncClient(proxy=url, timeout=timeout, follow_redirects=False, verify=False,
-                                         headers={"User-Agent": USER_AGENT}) as client:
-                r = await client.get(test_url)
-            if r.status_code == 200:
-                proxy.latency_ms = round((time.perf_counter() - started) * 1000, 1)
-                proxy.alive = True
-                try:
-                    proxy.exit_ip = _extract_exit_ip(r.json())
-                except Exception:
-                    proxy.exit_ip = None
-            else:
-                proxy.alive = False
-        except Exception:
-            proxy.alive = False
+                    proxy.exit_ip = _extract_exit_ip_from_body(r.content)
+                    return
+            except Exception:
+                continue
+        proxy.alive = False
 
 
-async def validate_all(proxies, test_url, timeout, workers, quiet=False, color=False):
+async def validate_all(proxies, test_url, timeout, workers, quiet=False, color=False, fallback_urls=()):
     sem = asyncio.Semaphore(max(1, workers))
     done = 0
     total = len(proxies)
-    tasks = [asyncio.create_task(validate_one(p, test_url, timeout, sem)) for p in proxies]
+    tasks = [asyncio.create_task(validate_one(p, test_url, timeout, sem, fallback_urls=fallback_urls)) for p in proxies]
     step = max(1, total // 20)
     for fut in asyncio.as_completed(tasks):
         await fut
@@ -403,6 +473,24 @@ def write_output(proxies, path, fmt, meta):
                         "" if p.latency_ms is None else p.latency_ms, p.exit_ip or "", p.country or "",
                         p.asn or "", p.anonymity or "", p.source])
         open(path, "w", encoding="utf-8", newline="").write(buf.getvalue())
+    elif fmt == "sentinel-watchlist":
+        checked_at = (meta or {}).get("checked_at") or datetime.now(timezone.utc).isoformat()
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["IPAddress", "Port", "Protocol", "Anonymity", "Country", "LatencyMs", "Source", "LastCheckedUtc"])
+        for p in proxies:
+            host, _, port = p.address.rpartition(":")
+            w.writerow([
+                host or p.address,
+                port,
+                p.protocol,
+                p.anonymity or "",
+                p.country or p.country_code or "",
+                "" if p.latency_ms is None else p.latency_ms,
+                p.source,
+                checked_at,
+            ])
+        open(path, "w", encoding="utf-8", newline="").write(buf.getvalue())
     else:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             for p in proxies:
@@ -413,19 +501,27 @@ def build_parser():
     ap = argparse.ArgumentParser(
         prog="proxy_scraper.py",
         description="Collect, validate and rank public proxies from several sources.",
-        epilog="Examples:\n  python proxy_scraper.py --check --top 20\n  python proxy_scraper.py -p http --check --format json -o live_http.json\n  python proxy_scraper.py --limit 300 --no-check --format csv -o proxies.csv")
+        epilog="Examples:\n  python proxy_scraper.py --check --top 20\n  python proxy_scraper.py -p http --check --format json -o live_http.json\n  python proxy_scraper.py --check --min-anonymity anonymous --country NL,DE --max-latency-ms 500 --format sentinel-watchlist -o proxies_watchlist.csv")
     ap.add_argument("-p", "--protocol", choices=["all", "http", "socks4", "socks5"], default="all", help="which proxy protocols to collect (default all)")
     ap.add_argument("--check", action="store_true", help="actually test every proxy through --test-url and measure latency")
     ap.add_argument("--test-url", default="http://httpbin.org/ip", help="URL requested through each proxy during validation")
+    ap.add_argument(
+        "--fallback-test-urls",
+        default=",".join(DEFAULT_FALLBACK_TEST_URLS),
+        help="comma-separated fallback IP-echo URLs tried if --test-url fails (pass '' to disable)",
+    )
     ap.add_argument("--timeout", type=float, default=8.0, help="seconds per validation request (default 8)")
     ap.add_argument("-w", "--workers", type=int, default=100, help="max concurrent validations (default 100)")
     ap.add_argument("--limit", type=int, default=0, help="only work on the first N proxies after de-duplication (0 = all)")
     ap.add_argument("--top", type=int, default=15, help="how many fastest proxies to show in the summary (default 15)")
     ap.add_argument("-o", "--output", default="proxies.txt", help="output file (default proxies.txt)")
-    ap.add_argument("--format", choices=["text", "json", "csv"], default="text", help="output file format (default text)")
+    ap.add_argument("--format", choices=["text", "json", "csv", "sentinel-watchlist"], default="text", help="output file format (default text)")
     ap.add_argument("--anonymity", action="store_true", help="check whether each live proxy leaks forwarding headers (elite / anonymous / transparent)")
     ap.add_argument("--headers-url", default="http://httpbin.org/headers", help="header-echo URL used by --anonymity")
     ap.add_argument("--geo", action="store_true", help="add country and ASN columns using the free ip-api.com batch endpoint")
+    ap.add_argument("--min-anonymity", choices=["transparent", "anonymous", "elite"], default=None, help="keep only proxies meeting at least this anonymity level (implies --anonymity)")
+    ap.add_argument("--country", default=None, help="comma-separated ISO-2 country codes or country names to keep, e.g. NL,DE (implies --geo)")
+    ap.add_argument("--max-latency-ms", type=float, default=None, help="keep only validated proxies with latency at or below N milliseconds")
     ap.add_argument("--cache-hours", type=float, default=0, help="reuse a previous scrape from --cache-file when younger than N hours (0 = off)")
     ap.add_argument("--cache-file", default=".proxyscraper_cache.json", help="cache file for --cache-hours (default .proxyscraper_cache.json)")
     ap.add_argument("-q", "--quiet", action="store_true", help="only print errors")
@@ -436,6 +532,10 @@ def build_parser():
 async def run(args):
     color = sys.stdout.isatty() and not args.no_color
     protocols = list(SOURCES) if args.protocol == "all" else [args.protocol]
+    fallback_urls = parse_fallback_urls(getattr(args, "fallback_test_urls", ""))
+    countries = [item.strip() for item in (args.country or "").split(",") if item.strip()]
+    do_anonymity = bool(args.anonymity or args.min_anonymity)
+    do_geo = bool(args.geo or countries)
     t0 = time.perf_counter()
     if not args.quiet:
         print()
@@ -471,12 +571,13 @@ async def run(args):
     if not unique:
         sys.exit("No proxies found - every source failed or returned nothing.")
 
+    checked_at = datetime.now(timezone.utc).isoformat()
     if args.check:
         candidates = unique
         if not args.quiet:
             print(f"  Validating {len(candidates):,} proxies (workers {args.workers}, timeout {args.timeout:g}s) ...")
         t1 = time.perf_counter()
-        await validate_all(unique, args.test_url, args.timeout, args.workers, args.quiet, color)
+        await validate_all(unique, args.test_url, args.timeout, args.workers, args.quiet, color, fallback_urls=fallback_urls)
         alive = [p for p in unique if p.alive is True]
         dead = sum(1 for p in candidates if p.alive is False)
         lat = sorted(p.latency_ms for p in alive if p.latency_ms is not None)
@@ -485,25 +586,51 @@ async def run(args):
             print(f"  Validated in {time.perf_counter() - t1:.1f}s - alive: {c(str(len(alive)), '1;32', color)}, dead: {dead:,}" + (f", median latency: {median:.0f} ms" if median else ""))
         result = sorted(alive, key=lambda p: (p.latency_ms if p.latency_ms is not None else 9e9, p.address))
     else:
+        alive = []
         result = sorted(unique, key=lambda p: (p.protocol, p.address))
 
     if not result:
         if not args.quiet:
             print(c("  No live proxies found in this run.", "33", color))
-        write_output([], args.output, args.format, {"checked": args.check, "alive": 0})
+        write_output([], args.output, args.format, {"checked": args.check, "alive": 0, "checked_at": checked_at})
         return 2
 
-    if args.anonymity and result:
+    if do_anonymity and result:
         if not args.quiet:
             print(f"  Checking anonymity for {len(result):,} alive proxies via {args.headers_url} ...")
         await run_anonymity_checks(result, args.headers_url, args.timeout, args.workers, args.quiet, color)
-    if args.geo and result:
+    if do_geo and result:
         matched = await apply_geo(result, args.quiet, color)
         if not args.quiet:
             print(f"  Geo lookup: country/ASN found for {matched:,} of {len(result):,} proxies")
 
-    write_output(result, args.output, args.format, {"checked": args.check, "total_unique": len(unique), "kept": len(result),
-                                                    "anonymity": bool(args.anonymity), "geo": bool(args.geo)})
+    if args.min_anonymity or countries or args.max_latency_ms is not None:
+        before_filter = len(result)
+        result = filter_proxies(
+            result,
+            min_anonymity=args.min_anonymity,
+            countries=countries,
+            max_latency_ms=args.max_latency_ms,
+        )
+        if not args.quiet:
+            print(f"  Filtered proxies: {len(result):,} kept of {before_filter:,}")
+
+    write_output(
+        result,
+        args.output,
+        args.format,
+        {
+            "checked": args.check,
+            "checked_at": checked_at,
+            "total_unique": len(unique),
+            "kept": len(result),
+            "anonymity": do_anonymity,
+            "geo": do_geo,
+            "min_anonymity": args.min_anonymity,
+            "countries": countries,
+            "max_latency_ms": args.max_latency_ms,
+        },
+    )
     if not args.quiet:
         show = result[: args.top]
         print()
@@ -511,17 +638,17 @@ async def run(args):
         print(c("  " + "-" * 54, "2", color))
         if args.check:
             header = "  #   PROTOCOL  ADDRESS                    LATENCY    EXIT IP"
-            if args.anonymity:
+            if do_anonymity:
                 header += "       ANONYMITY"
-            if args.geo:
+            if do_geo:
                 header += "    COUNTRY        ASN"
             print(header)
             for i, p in enumerate(show, 1):
                 lat_s = f"{p.latency_ms:.0f} ms" if p.latency_ms is not None else "-"
                 row = f"  {i:<3} {p.protocol:8}  {p.address:25}  {lat_s:10} {(p.exit_ip or '-'):16}"
-                if args.anonymity:
+                if do_anonymity:
                     row += f" {(p.anonymity or '-'):11}"
-                if args.geo:
+                if do_geo:
                     row += f"  {(p.country or '-')[:13]:13}  {p.asn or '-'}"
                 print(row)
         else:
