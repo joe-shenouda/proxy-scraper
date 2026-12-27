@@ -15,11 +15,15 @@ button:hover, .btn:hover { text-decoration:none; background:rgba(56,189,248,.14)
 button.ghost { background:transparent; }
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
 .meta { color:var(--muted); font-size:.84rem; margin:0 2px 10px; }
-.table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:14px; background:var(--card); }
+.table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:14px; background:var(--card); scrollbar-width:thin; scrollbar-color:rgba(148,178,255,.4) transparent; }
 table { width:100%; border-collapse:collapse; font-size:.86rem; }
 th, td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
 th { color:#cbd5e1; font-weight:600; background:rgba(255,255,255,.03); position:sticky; top:0; }
 td.num { font-variant-numeric:tabular-nums; }
+td.ip { white-space:normal; overflow-wrap:anywhere; max-width:210px; }
+td.country { white-space:normal; }
+td .asn { display:inline-block; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+@media (max-width:720px) { th, td { padding:8px 9px; } }
 tr:hover td { background:rgba(56,189,248,.06); }
 .empty { color:var(--muted); text-align:center; padding:26px; }
 footer { margin-top:22px; text-align:center; color:var(--muted); font-size:.84rem; }

@@ -41,8 +41,8 @@
     empty.hidden = true;
     $("rows").innerHTML = rows.map(function (p) {
       return "<tr><td>" + esc(p.address) + "</td><td>" + esc(p.protocol) + "</td><td class=\"num\">" +
-        (p.latency_ms != null ? Math.round(Number(p.latency_ms)) + " ms" : "-") + "</td><td>" + esc(p.exit_ip || "-") +
-        "</td><td>" + esc(p.country || "-") + "</td><td>" + esc(p.asn || "-") + "</td><td>" + esc(p.anonymity || "-") + "</td></tr>";
+        (p.latency_ms != null ? Math.round(Number(p.latency_ms)) + " ms" : "-") + "</td><td class=\"ip\">" + esc(p.exit_ip || "-") +
+        "</td><td class=\"country\">" + esc(p.country || "-") + "</td><td><span class=\"asn\" title=\"" + esc(p.asn || "-") + "\">" + esc(p.asn || "-") + "</span></td><td>" + esc(p.anonymity || "-") + "</td></tr>";
     }).join("");
   }
   function downloadCsv() {
