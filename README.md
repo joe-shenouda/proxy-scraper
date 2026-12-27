@@ -77,15 +77,19 @@ Example output (validated run):
 | `-p, --protocol {all,http,socks4,socks5}` | Which protocols to collect (default `all`) |
 | `--check` | Test each proxy (HTTP, SOCKS4, SOCKS5) through `--test-url`; keep only live ones |
 | `--test-url URL` | URL fetched through each proxy (default `http://httpbin.org/ip`) |
+| `--fallback-test-urls URLS` | Comma-separated fallback IP-echo URLs tried if `--test-url` fails (default `https://api.ipify.org?format=json,https://ifconfig.me/ip`; pass empty string to disable) |
 | `--timeout SECONDS` | Timeout per validation request (default `8`) |
 | `-w, --workers N` | Maximum concurrent validations (default `100`) |
 | `--limit N` | Work on the first N unique proxies only (`0` = all) |
 | `--top N` | How many proxies the summary table shows (default `15`) |
 | `-o, --output FILE` | Output file (default `proxies.txt`) |
-| `--format {text,json,csv}` | Output format (default `text`) |
+| `--format {text,json,csv,sentinel-watchlist}` | Output format (default `text`) |
 | `--anonymity` | Check each live proxy for forwarding headers (elite / anonymous / transparent) |
 | `--headers-url URL` | Header-echo endpoint used by `--anonymity` (default `http://httpbin.org/headers`) |
 | `--geo` | Add country and ASN columns via ip-api.com |
+| `--min-anonymity {transparent,anonymous,elite}` | Filter output to proxies meeting at least this anonymity level (implies `--anonymity`) |
+| `--country CODES` | Comma-separated ISO-2 country codes or country names to keep, e.g. `NL,DE` (implies `--geo`) |
+| `--max-latency-ms MS` | Keep only validated proxies with latency at or below `MS` milliseconds |
 | `--cache-hours N` | Reuse the last scrape when younger than N hours (default `0` = off) |
 | `--cache-file FILE` | Cache file for `--cache-hours` (default `.proxyscraper_cache.json`) |
 | `-q, --quiet` | Only print errors |
@@ -94,8 +98,9 @@ Example output (validated run):
 ## Output formats
 
 - **text** — one proxy per line: `protocol://host:port` (validated and sorted by latency when `--check` is used).
-- **json** — `{ "generated_at", "meta": {...}, "proxies": [{ protocol, address, source, latency_ms, exit_ip, alive, country, asn, anonymity }] }`.
+- **json** — `{ "generated_at", "meta": {...}, "proxies": [{ protocol, address, source, latency_ms, exit_ip, alive, country, country_code, asn, anonymity }] }`.
 - **csv** — columns: `protocol, address, alive, latency_ms, exit_ip, country, asn, anonymity, source`.
+- **sentinel-watchlist** — Microsoft Sentinel / KestrelVault watchlist CSV with columns: `IPAddress, Port, Protocol, Anonymity, Country, LatencyMs, Source, LastCheckedUtc`.
 
 ## How validation works
 
