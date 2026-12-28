@@ -13,6 +13,8 @@ Collect, validate and rank public proxies from several sources. A single Python 
 
 Created by Joe Shenouda ([www.shenouda.nl](https://www.shenouda.nl))
 
+**Windows exe (no Python required):** download `ProxyScraper.exe` from the [latest release](https://github.com/joe-shenouda/proxy-scraper/releases/latest) and run it from Command Prompt or PowerShell, for example `.\ProxyScraper.exe --check --top 20`. The exe is built with PyInstaller from `proxy_scraper.py`; verify its SHA-256 against `SHA256SUMS.txt`. Builds are unsigned while code-signing certificate secrets are not configured, so Windows SmartScreen may show an "Unknown publisher" warning.
+
 ![ProxyScraper validating public proxies in a terminal](screenshot.png)
 
 ![Terminal demo: python proxy_scraper.py --check --top 5](terminal-demo.gif)
@@ -35,10 +37,22 @@ Created by Joe Shenouda ([www.shenouda.nl](https://www.shenouda.nl))
 
 ## Requirements
 
-- Python 3.9 or newer
-- `pip install -r requirements.txt` (installs `httpx[socks]`)
+- **Windows exe:** none (standalone executable; Windows 10/11).
+- **Python script:** Python 3.9 or newer and `pip install -r requirements.txt` (installs `httpx[socks]`).
 
 ## Quick start
+
+### Option A: Windows exe (easiest)
+
+Download `ProxyScraper.exe` and `SHA256SUMS.txt` from the latest release, verify the SHA-256, then run:
+
+```powershell
+.\ProxyScraper.exe --check --top 20
+.\ProxyScraper.exe -p http --check --format json -o live_http.json
+.\ProxyScraper.exe --limit 300 --format csv -o proxies.csv
+```
+
+### Option B: Python script
 
 ```bash
 pip install -r requirements.txt
