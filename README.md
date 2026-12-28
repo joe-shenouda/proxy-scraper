@@ -4,10 +4,10 @@ Project page: [www.shenouda.nl/proxy-scraper](https://www.shenouda.nl/proxy-scra
 
 [![OpenSSF Scorecard](https://raw.githubusercontent.com/joe-shenouda/joe-shenouda/main/assets/badges/scorecard-proxy-scraper.svg)](https://securityscorecards.dev/viewer/?uri=github.com/joe-shenouda/proxy-scraper)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Live demo](https://img.shields.io/badge/Live%20demo-online-2ea44f?style=flat-square)](https://joe-shenouda.github.io/proxy-scraper/)
+[![Live demo](https://img.shields.io/badge/Live%20demo-online-2ea44f?style=flat-square)](https://www.shenouda.nl/proxy-scraper/dashboard/)
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-blue)](https://www.paypal.com/donate/?business=P9L4Y9YQYEW3Y&no_recurring=0&currency_code=EUR)
 
-**Live Dashboard:** https://joe-shenouda.github.io/proxy-scraper/ - validated proxies by protocol, country and anonymity, refreshed weekly by GitHub Actions with search and JSON/CSV downloads.
+**Live Dashboard:** https://www.shenouda.nl/proxy-scraper/dashboard/ - validated proxies by protocol, country and anonymity, refreshed weekly by GitHub Actions with search and JSON/CSV downloads.
 
 Collect, validate and rank public proxies from several sources. A single Python script that scrapes HTTP, SOCKS4 and SOCKS5 proxy lists concurrently, tests each proxy by actually routing a request through it, measures the response time and exit IP, and writes a ranked list you can drop into your tooling.
 
