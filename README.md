@@ -4,10 +4,10 @@ Project page: [www.shenouda.nl/proxy-scraper](https://www.shenouda.nl/proxy-scra
 
 [![OpenSSF Scorecard](https://raw.githubusercontent.com/joe-shenouda/joe-shenouda/main/assets/badges/scorecard-proxy-scraper.svg)](https://securityscorecards.dev/viewer/?uri=github.com/joe-shenouda/proxy-scraper)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Live demo](https://img.shields.io/badge/Live%20demo-online-2ea44f?style=flat-square)](https://www.shenouda.nl/proxy-scraper/dashboard/)
+[![Dashboard](https://img.shields.io/badge/Dashboard-online-2ea44f?style=flat-square)](https://www.shenouda.nl/proxy-scraper/dashboard/)
 [![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-blue)](https://www.paypal.com/donate/?business=P9L4Y9YQYEW3Y&no_recurring=0&currency_code=EUR)
 
-**Live Dashboard:** https://www.shenouda.nl/proxy-scraper/dashboard/ - validated proxies by protocol, country and anonymity, refreshed weekly by GitHub Actions with search and JSON/CSV downloads.
+**Weekly Dashboard:** https://www.shenouda.nl/proxy-scraper/dashboard/ - validated proxies by protocol, country and anonymity, refreshed weekly by GitHub Actions with search and JSON/CSV downloads.
 
 Collect, validate and rank public proxies from several sources. A single Python script that scrapes HTTP, SOCKS4 and SOCKS5 proxy lists concurrently, tests each proxy by actually routing a request through it, measures the response time and exit IP, and writes a ranked list you can drop into your tooling.
 
@@ -141,7 +141,7 @@ The tests cover parsing, de-duplication, anonymity classification, the raw SOCKS
 ## Roadmap
 
 - **More sources and protocols:** add maintained public lists and widen validation coverage without slowing the default run.
-- **Dashboard history:** keep rolling weekly snapshots so uptime, latency and anonymity trends are visible on the live dashboard.
+- **Dashboard history:** keep rolling weekly snapshots so uptime, latency and anonymity trends are visible on the weekly dashboard.
 - **Stronger anonymity checks:** combine header echoes with DNS and leak probes for more reliable elite/anonymous/transparent labels.
 - **Filter presets:** save reusable protocol/country/latency/anonymity presets for scripted consumers.
 

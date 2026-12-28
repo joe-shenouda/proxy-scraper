@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ProxyScraper Live Dashboard</title>
-  <meta name="description" content="Live list of validated public HTTP, SOCKS4 and SOCKS5 proxies from ProxyScraper, refreshed by a weekly GitHub Actions workflow." />
+  <title>ProxyScraper Weekly Dashboard</title>
+  <meta name="description" content="Weekly snapshot of validated public HTTP, SOCKS4 and SOCKS5 proxies from ProxyScraper, refreshed by a scheduled GitHub Actions workflow." />
   <meta name="theme-color" content="#0b1220" />
   <link rel="canonical" href="https://www.shenouda.nl/proxy-scraper/dashboard/" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="ProxyScraper Live Dashboard" />
+  <meta property="og:title" content="ProxyScraper Weekly Dashboard" />
   <meta property="og:description" content="Validated public proxies by protocol, country and anonymity - refreshed weekly." />
   <meta property="og:url" content="https://www.shenouda.nl/proxy-scraper/dashboard/" />
   <meta property="og:image" content="https://raw.githubusercontent.com/joe-shenouda/proxy-scraper/main/social-preview.png" />
@@ -16,13 +16,13 @@
   <link rel="stylesheet" href="style.css" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob:; media-src 'self' blob: https:; font-src 'self' data:; object-src 'none'; base-uri 'self'" />
 <meta name="referrer" content="strict-origin-when-cross-origin" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "ProxyScraper Live Dashboard", "applicationCategory": "SecurityApplication", "operatingSystem": "Any (web browser)", "url": "https://www.shenouda.nl/proxy-scraper/dashboard/", "description": "Validated public HTTP, SOCKS4 and SOCKS5 proxies refreshed weekly.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Joe Shenouda", "url": "https://www.shenouda.nl/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "ProxyScraper Weekly Dashboard", "applicationCategory": "SecurityApplication", "operatingSystem": "Any (web browser)", "url": "https://www.shenouda.nl/proxy-scraper/dashboard/", "description": "Validated public HTTP, SOCKS4 and SOCKS5 proxies refreshed weekly.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Joe Shenouda", "url": "https://www.shenouda.nl/"}}</script>
 </head>
 <body>
   <main class="wrap">
     <header>
       <p class="eyebrow">Validated public proxies &middot; refreshed weekly</p>
-      <h1>ProxyScraper Live Dashboard</h1>
+      <h1>ProxyScraper Weekly Dashboard</h1>
       <p class="lede">Proxies below were scraped and validated by the scheduled GitHub Actions workflow (<code>proxy_scraper.py --check --geo --anonymity</code>). Dead proxies are dropped; expect public proxies to die within hours.</p>
       <p class="stats" id="stats">Loading proxies.json...</p>
     </header>
